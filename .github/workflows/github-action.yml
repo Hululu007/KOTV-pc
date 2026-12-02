@@ -3,7 +3,6 @@ name: KOTV Build
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, restore-sidecar]
     tags: ["v*"]
 
 env:

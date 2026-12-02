@@ -1,0 +1,196 @@
+# 仅 Windows 一条线：push 即出 ZIP + Inno 安装包，并自动发 Release
+# 全平台构建仍由 github-action.yml 的 tag / 手动触发负责
+name: KOTV Windows Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [restore-sidecar, main, master]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.47.6"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          VER=$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' flutter/pubspec.yaml | head -1)
+          if [ -z "$VER" ]; then echo "flutter/pubspec.yaml 没有 version" >&2; exit 1; fi
+          echo "tag=v${VER}-b${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Show tag
+        run: echo "tag=${{ steps.v.outputs.tag }}"
+
+  updater-win:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.2"
+          check-latest: true
+      - name: Build updater (windows/amd64)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          go build -ldflags "-s -w" -o dist/updater.exe ./cmd/updater
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: updater-windows-amd64
+          path: dist/updater.exe
+
+  build-win-amd64:
+    runs-on: windows-2022
+    needs: [version, updater-win]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install go-legacy-win7
+        shell: pwsh
+        run: |
+          $ver = "1.27.2-1"
+          $zip = "go-legacy-win7-$ver.windows_amd64.zip"
+          $url = "https://github.com/thongtech/go-legacy-win7/releases/download/v$ver/$zip"
+          curl.exe -sSL -o "$env:RUNNER_TEMP\$zip" $url
+          Expand-Archive -Path "$env:RUNNER_TEMP\$zip" -DestinationPath "C:\" -Force
+          echo "GOROOT=C:\go-legacy-win7" >> $env:GITHUB_ENV
+          echo "C:\go-legacy-win7\bin" >> $env:GITHUB_PATH
+          & "C:\go-legacy-win7\bin\go.exe" version
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: liberica
+          java-version: "21"
+
+      - name: Install MSVCRT MinGW (Win7-safe CGO)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/niXman/mingw-builds-binaries/releases/download/15.2.0-rt_v13-rev1/x86_64-15.2.0-release-win32-seh-msvcrt-rt_v13-rev1.7z"
+          curl.exe -sSL -o "$env:RUNNER_TEMP\mingw.7z" $url
+          7z x "$env:RUNNER_TEMP\mingw.7z" -o"C:\mingw-msvcrt" | Out-Null
+          Get-ChildItem -Path "C:\mingw-msvcrt" -Recurse -Filter "libwinpthread.dll.a" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -Force $_.FullName }
+          Get-ChildItem -Path "C:\mingw-msvcrt" -Recurse -Filter "libpthread.dll.a" -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -Force $_.FullName }
+          echo "C:\mingw-msvcrt\mingw64\bin" >> $env:GITHUB_PATH
+          & "C:\mingw-msvcrt\mingw64\bin\gcc.exe" --version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: updater-windows-amd64
+          path: cmd/updater
+
+      - name: Install desktop MPV source deps
+        shell: bash
+        run: |
+          choco install nasm strawberryperl -y --no-progress
+          chmod +x scripts/ci-ensure-windows-vulkan-sdk.sh
+          ./scripts/ci-ensure-windows-vulkan-sdk.sh
+          python -m pip install meson ninja
+          export PATH="/c/Strawberry/perl/bin:/c/mingw-msvcrt/mingw64/bin:/c/Program Files/NASM:/c/ProgramData/chocolatey/bin:$PATH"
+          export PATH="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))'):$PATH"
+          gcc --version
+          nasm -v
+          meson --version
+          perl -MLocale::Maketext -e "print qq(ok Locale::Maketext\n)"
+          echo "C:\\Strawberry\\perl\\bin" >> "$GITHUB_PATH"
+
+      - name: Build desktop libmpv (Vulkan + AV3A source)
+        shell: bash
+        env:
+          KOTV_FETCH_DESKTOP_PLAT: windows
+          KOTV_BUILD_MPV_AV3A: "1"
+          KOTV_MPV_JOBS: "4"
+        run: |
+          chmod +x scripts/*.sh
+          export PATH="/c/Strawberry/perl/bin:/c/mingw-msvcrt/mingw64/bin:/c/Program Files/NASM:/c/ProgramData/chocolatey/bin:$PATH"
+          export PATH="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))'):$PATH"
+          ./scripts/fetch-desktop-mpv-libs.sh
+
+      - name: Package Flutter Windows
+        shell: bash
+        env:
+          KOTV_VERSION: ${{ needs.version.outputs.tag }}
+          CGO_ENABLED: "1"
+          CC: gcc
+          CXX: g++
+          CGO_CFLAGS: "-O2"
+          CGO_CXXFLAGS: "-O2"
+          CGO_LDFLAGS: "-static-libgcc -static-libstdc++ -Wl,-Bstatic -l:libwinpthread.a -Wl,-Bdynamic"
+          KOTV_JAVA_TOOLCHAIN: "21"
+          CMAKE_GENERATOR: "Visual Studio 17 2022"
+        run: |
+          chmod +x bridge/build.sh scripts/*.sh
+          ./scripts/package-flutter-windows.sh
+
+      - name: Build installer
+        shell: pwsh
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          $ver = $env:TAG.TrimStart("v")
+          choco install innosetup -y --no-progress
+          ./scripts/make-win-installer.ps1 `
+            -Plat windows-x64 `
+            -Tag $env:TAG `
+            -Version $ver `
+            -SourceDir "flutter\build\windows\x64\runner\Release" `
+            -ExeName kotv.exe
+          Get-ChildItem "KO影视-${ver}-x86_64*" | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: win-x86_64
+          path: |
+            KO影视-*-x86_64.zip
+            KO影视-*-x86_64-setup.exe
+          if-no-files-found: error
+
+  release:
+    runs-on: ubuntu-latest
+    needs: [version, build-win-amd64]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-x86_64
+          path: dist
+      - name: List artifacts
+        run: ls -lh dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: KO影视 ${{ needs.version.outputs.tag }} (Windows x64)
+          body: |
+            自动构建的 Windows 安装包与免安装 ZIP。
+            - `KO影视-*-x86_64-setup.exe`：Inno 安装包
+            - `KO影视-*-x86_64.zip`：免安装版
+            构建提交：${{ github.sha }}
+          files: dist/*
+          draft: false
+          prerelease: false

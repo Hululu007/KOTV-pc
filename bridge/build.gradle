@@ -62,6 +62,8 @@ dependencies {
     implementation "com.github.luben:zstd-jni:1.5.7-4"
     implementation "org.slf4j:slf4j-simple:2.0.13"
     implementation "wang.harlon.quickjs:wrapper-java:3.2.3"
+    // 桌面 JVM 执行不了 dex：站点 jar 只有 classes.dex 时反编译成 .class 再走 URLClassLoader。
+    implementation "de.femtopedia.dex2jar:dex-translator:2.4.28"
 }
 
 dependencyLocking {

@@ -835,7 +835,8 @@ public class SpiderBridge {
     /**
      * Desktop site ClassLoader（URLClassLoader，父 = bridge CL）。
      * PC JVM 瘦包用 pc/ 的 exclude + verifyUniversalJar 打包；运行时 Util/OkHttp 等由 bridge 提供。
-     * dex jar 不走此路径（Android 见 {@link #createDexLoader}）。
+     * dex 包（只有 classes.dex）先由 {@link DexToClassJar} 转成 class 再走这里；
+     * Android 侧见 {@link #createDexLoader}。
      */
     private static final class SpiderClassLoader extends URLClassLoader {
         SpiderClassLoader(URL[] urls, ClassLoader parent) {
@@ -849,8 +850,11 @@ public class SpiderBridge {
         if (isArtVm()) {
             return createDexLoader(file);
         }
+        // 桌面 JVM：TvJar fastJar 等产物只有 classes.dex，URLClassLoader 读不到 class。
+        // 先经 dex2jar 反编译出 .class（结果按源文件 md5 缓存），再交给 URLClassLoader。
+        File loadable = DexToClassJar.ensureClassJar(file);
         return new SpiderClassLoader(
-                new URL[]{file.toURI().toURL()},
+                new URL[]{loadable.toURI().toURL()},
                 SpiderBridge.class.getClassLoader()
         );
     }

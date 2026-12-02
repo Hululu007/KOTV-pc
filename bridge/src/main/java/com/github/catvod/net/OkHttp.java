@@ -10,6 +10,7 @@ import com.github.catvod.net.interceptor.ResponseInterceptor;
 
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -127,12 +128,93 @@ public class OkHttp {
     public static final String POST = "POST";
     public static final String GET = "GET";
 
-    public static String string(String url, Map<String, String> params, Map<String, String> header) {
-        if (url == null || !url.startsWith("http")) return "";
-        return new OkRequest(GET, url, params, header).execute(client()).getBody();
+    /**
+     * 站点自带 OkHttpClient 时的入口（TvJar 基线同名重载）。
+     * 站点常见写法：{@code OkHttp.string(MY_CLIENT, url, headers)}。
+     */
+    public static String string(OkHttpClient client, String url, Map<String, String> header) {
+        return string(client, url, null, header);
     }
 
-    public static String string(String url, Map<String, String> params, Map<String, String> header, long timeout) {
+    public static String string(OkHttpClient client, String url, Map<String, String> params,
+                                Map<String, String> header) {
+        if (url == null || !url.startsWith("http")) return "";
+        OkHttpClient c = client != null ? client : client();
+        return new OkRequest(GET, url, params, header).execute(c).getBody();
+    }
+
+    // --- 以下重载对齐 TvJar 基线：站点会按这些签名直接调用，缺一个就 NoSuchMethodError ---
+
+    public static OkResult post(OkHttpClient client, String url, Map<String, String> params,
+                                Map<String, String> header) {
+        OkHttpClient c = client != null ? client : client();
+        return new OkRequest(POST, url, params, header).execute(c);
+    }
+
+    public static OkResult post(OkHttpClient client, String url, String json,
+                                Map<String, String> header) {
+        OkHttpClient c = client != null ? client : client();
+        return new OkRequest(POST, url, json, header).execute(c);
+    }
+
+    public static OkResult postJson(String url, String json, Map<String, String> header) {
+        return new OkRequest(POST, url, json, header).execute(client());
+    }
+
+    public static OkResult postJson(String url, String json) {
+        return postJson(url, json, null);
+    }
+
+    public static String post(String url, Map<String, String> params, Map<String, String> header,
+                              Map<String, List<String>> respHeader) {
+        return fill(new OkRequest(POST, url, params, header).execute(client()), respHeader);
+    }
+
+    public static String string(String url, Map<String, String> params, Map<String, String> header,
+                                Map<String, List<String>> respHeader) {
+        return fill(new OkRequest(GET, url, params, header).execute(client()), respHeader);
+    }
+
+    /** tag 仅用于取消定位；bridge 的请求池按 client 维度管理，这里忽略不影响结果。 */
+    public static String string(String url, String tag, Map<String, String> header) {
+        return string(url, header);
+    }
+
+    public static String string(String url, String tag, Map<String, String> params,
+                                Map<String, String> header, Map<String, List<String>> respHeader) {
+        return fill(new OkRequest(GET, url, params, header).execute(client()), respHeader);
+    }
+
+    public static String string(OkHttpClient client, String method, String url, String tag,
+                                Map<String, String> params, Map<String, String> header,
+                                Map<String, List<String>> respHeader) {
+        OkHttpClient c = client != null ? client : client();
+        String m = POST.equalsIgnoreCase(method) ? POST : GET;
+        return fill(new OkRequest(m, url, params, header).execute(c), respHeader);
+    }
+
+    /** TvJar 基线别名。 */
+    public static String getRedirectLocation(Map<String, List<String>> headers) {
+        return getLocation(headers);
+    }
+
+    private static String fill(OkResult result, Map<String, List<String>> respHeader) {
+        if (respHeader != null && result.getResp() != null) respHeader.putAll(result.getResp());
+        return result.getBody();
+    }
+
+    /**
+     * 注意：{@code (String, Map, Map)} 在 JVM 里只能存在一个（泛型擦除）。
+     * TvJar 基线的三参语义是 (url, header, respHeader)，站点按那个编译，故以它为准；
+     * 需要 (url, params, header) 请用四参重载。
+     */
+    public static String string(String url, Map<String, String> header,
+                                Map<String, List<String>> respHeader) {
+        return fill(new OkRequest(GET, url, (Map<String, String>) null, header).execute(client()), respHeader);
+    }
+
+    public static String string(String url, Map<String, String> params, Map<String, String> header,
+                                long timeout) {
         if (url == null || !url.startsWith("http")) return "";
         return new OkRequest(GET, url, params, header).execute(client(timeout)).getBody();
     }
@@ -292,7 +374,12 @@ public class OkHttp {
         return builder.build();
     }
 
-    private static OkHttpClient.Builder getBuilder() {
+    /**
+     * 站点 jar 会直接叫 {@code OkHttp.getBuilder()}（TvJar 基线为 public）。
+     * 这里必须同名同可见性，否则桌面 URLClassLoader 加载的站点类一访问就
+     * IllegalAccessError。
+     */
+    public static OkHttpClient.Builder getBuilder() {
         OkHttpClient.Builder builder = new OkHttpClient.Builder()
                 .addInterceptor(requestInterceptor())
                 .addInterceptor(authInterceptor())

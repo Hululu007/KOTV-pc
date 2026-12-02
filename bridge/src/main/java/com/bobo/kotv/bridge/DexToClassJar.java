@@ -36,7 +36,26 @@ final class DexToClassJar {
 
     private static final String CACHE_DIR = "kotv_dex2class";
     private static final String SUFFIX = "-dex2class.jar";
+    /**
+     * 缓存格式版本：转换/修补逻辑变更时必须递增，否则会命中旧产物。
+     * v2 = 增加 {@code java/util/Object} 修正。
+     */
+    private static final String CACHE_VERSION = "v3";
     private static final byte[] DEX_MAGIC = new byte[]{'d', 'e', 'x', '\n'};
+    /**
+     * dex2jar / R8 会产出若干不存在的类型名，桌面 JVM 解析常量池时直接
+     * {@code NoClassDefFoundError}。每一对长度必须相同，才能原地等长替换。
+     */
+    private static final byte[][] BROKEN_REFS = {
+            // R8 脱糖把 java.lang.Object 写成 java.util.Object（Wogg/Quark/Baidu/Uc 全挂在这）
+            "java/util/Object".getBytes(StandardCharsets.US_ASCII),
+            // 反向错写：把 java.util.Objects 写成 java.lang.Objects（Girigiri）
+            "java/lang/Objects".getBytes(StandardCharsets.US_ASCII),
+    };
+    private static final byte[][] FIXED_REFS = {
+            "java/lang/Object".getBytes(StandardCharsets.US_ASCII),
+            "java/util/Objects".getBytes(StandardCharsets.US_ASCII),
+    };
 
     private DexToClassJar() {
     }
@@ -179,12 +198,58 @@ final class DexToClassJar {
                     continue;
                 }
                 zos.putNextEntry(new ZipEntry(name));
-                zos.write(readZip(zf, e));
+                zos.write(patchClass(readZip(zf, e)));
                 zos.closeEntry();
                 count++;
             }
         }
         return count;
+    }
+
+    /**
+     * 修正 dex2jar 产物里的非法类型名 {@code java.util.Object}。
+     *
+     * <p>R8 脱糖后会留下 {@code Ljava/util/Object;} 的局部变量表与常量池条目，
+     * 桌面 JVM 解析时直接 {@code NoClassDefFoundError: java/util/Object}
+     * （Wogg / Quark / Baidu / Uc 等网盘源全挂在这）。
+     *
+     * <p>两者字节长度相同（16），可原地等长替换，不需要重算偏移。
+     */
+    private static byte[] patchClass(byte[] data) {
+        if (data == null || data.length == 0) {
+            return data;
+        }
+        for (int k = 0; k < BROKEN_REFS.length; k++) {
+            byte[] broken = BROKEN_REFS[k];
+            byte[] fixed = FIXED_REFS[k];
+            if (broken.length != fixed.length || data.length < broken.length) {
+                continue;
+            }
+            int from = 0;
+            while (true) {
+                int idx = indexOf(data, broken, from);
+                if (idx < 0) {
+                    break;
+                }
+                System.arraycopy(fixed, 0, data, idx, fixed.length);
+                from = idx + fixed.length;
+            }
+        }
+        return data;
+    }
+
+    private static int indexOf(byte[] data, byte[] needle, int from) {
+        int last = data.length - needle.length;
+        outer:
+        for (int i = Math.max(from, 0); i <= last; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (data[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
     }
 
     /** 复制非代码条目（services / 配置 / 证书以外的一切）。 */
@@ -324,7 +389,7 @@ final class DexToClassJar {
     }
 
     private static String cacheKey(File src) throws Exception {
-        String seed = src.getAbsolutePath() + ":" + src.length() + ":" + src.lastModified();
+        String seed = CACHE_VERSION + ":" + src.getAbsolutePath() + ":" + src.length() + ":" + src.lastModified();
         MessageDigest md = MessageDigest.getInstance("MD5");
         byte[] dig = md.digest(seed.getBytes(StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder(dig.length * 2);

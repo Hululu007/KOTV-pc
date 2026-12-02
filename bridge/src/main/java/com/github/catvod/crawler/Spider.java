@@ -13,13 +13,24 @@ import okhttp3.OkHttpClient;
 
 public abstract class Spider {
 
+    /**
+     * TvJar / CatVodSpider 基线里是 {@code public static JSONObject empty = new JSONObject()}。
+     * 站点源码普遍直接引用 {@code Spider.empty}，字段缺失会 NoSuchFieldError。
+     */
+    public static org.json.JSONObject empty = new org.json.JSONObject();
+
     public String siteKey;
 
     public static Dns safeDns() {
         return OkHttp.dns();
     }
 
-    public static OkHttpClient client() {
+    /**
+     * TvJar 基线是<b>实例方法</b>（{@code public OkHttpClient client()}）。
+     * 这里必须保持实例语义：站点字节码里是 {@code invokevirtual}，
+     * 若声明为 static 会抛 IncompatibleClassChangeError。
+     */
+    public OkHttpClient client() {
         return OkHttp.client();
     }
 

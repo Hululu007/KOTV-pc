@@ -53,6 +53,17 @@ public class Context {
         return null;
     }
 
+    public android.content.res.Resources getResources() {
+        return new android.content.res.Resources();
+    }
+
+    public android.content.pm.PackageManager getPackageManager() {
+        return new android.content.pm.PackageManager();
+    }
+
+    public void startActivity(android.content.Intent intent) {
+    }
+
     public String getPackageName() {
         return "com.bobo.kotv";
     }

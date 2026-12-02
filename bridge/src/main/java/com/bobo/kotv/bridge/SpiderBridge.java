@@ -145,11 +145,20 @@ public class SpiderBridge {
         }
     }
 
+    /**
+     * 协议专用 stdout。站点源码里普遍有 {@code System.out.println} 调试输出
+     * （例如 Xsjys 会在 JSON 前面打一个 {@code E}），混进 stdout 会把 bridge 的
+     * 单行 JSON 协议污染掉，客户端直接解析失败。main 启动时把 {@code System.out}
+     * 整体改道 stderr，只保留这个引用写结果。
+     */
+    private static final PrintStream PROTOCOL_OUT = System.out;
+
     public static void main(String[] args) throws Exception {
+        System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
         disableSystemProxies();
         for (String arg : args) {
             if ("--self-check".equals(arg)) {
-                System.out.println(selfCheck());
+                PROTOCOL_OUT.println(selfCheck());
                 return;
             }
         }
@@ -190,7 +199,7 @@ public class SpiderBridge {
             return;
         }
         String input = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
-        System.out.print(call(input));
+        PROTOCOL_OUT.print(call(input));
     }
 
     /**
@@ -320,8 +329,8 @@ public class SpiderBridge {
                 continue;
             }
             byte[] out = (call(line) + "\n").getBytes(StandardCharsets.UTF_8);
-            System.out.write(out);
-            System.out.flush();
+            PROTOCOL_OUT.write(out);
+            PROTOCOL_OUT.flush();
         }
     }
 
@@ -842,6 +851,41 @@ public class SpiderBridge {
         SpiderClassLoader(URL[] urls, ClassLoader parent) {
             super(urls, parent);
         }
+
+        /**
+         * 站点 jar（TvJar fastJar / CatVodSpider 产物）是<b>自包含</b>的：dex 里带全量
+         * {@code com.github.catvod.*}（bean / utils / net / api / parser / js / live / xpath / spider）。
+         *
+         * <p>默认双亲委派会让 bridge 的同名类抢占，站点被换成版本不一致的替身，
+         * 典型故障：bridge 的 {@code OkHttp.getBuilder} 可见性不同 → IllegalAccessError；
+         * bridge 的 {@code Spider.client} 是 static → IncompatibleClassChangeError；
+         * bridge 缺 {@code utils.okhttp.SSLSocketFactoryCompat} → 走到父类又初始化失败。
+         *
+         * <p>因此对站点自带的 catvod 运行时改为 child-first；只有接口契约 {@code crawler.*}
+         * （Spider / SpiderNull / SpiderDebug）仍走父加载器，保证 bridge 的
+         * {@code instanceof Spider} 与强转成立。父加载器仍兜住 {@code Init} / {@code Proxy}
+         * 这类站点包内不存在的类。
+         */
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (name.startsWith("com.github.catvod.") && !name.startsWith("com.github.catvod.crawler.")) {
+                synchronized (getClassLoadingLock(name)) {
+                    Class<?> loaded = findLoadedClass(name);
+                    if (loaded == null) {
+                        try {
+                            loaded = findClass(name);
+                        } catch (ClassNotFoundException ignored) {
+                            // 站点 jar 里没有，回落父加载器
+                        }
+                    }
+                    if (loaded != null) {
+                        if (resolve) resolveClass(loaded);
+                        return loaded;
+                    }
+                }
+            }
+            return super.loadClass(name, resolve);
+        }
     }
 
     private static ClassLoader createLoader(String jarPath) throws Exception {
@@ -1137,7 +1181,7 @@ public class SpiderBridge {
                         }
                     }
                     if (removed > 0) {
-                        System.out.println("purged merge.Ly x" + removed + " from main MessageQueue");
+                        System.err.println("purged merge.Ly x" + removed + " from main MessageQueue");
                     }
                 } catch (Throwable error) {
                     System.err.println("purgeMergeLyFromMainQueue skipped: " + error);
@@ -1193,7 +1237,7 @@ public class SpiderBridge {
                     public void dispatchMessage(android.os.Message msg) {
                         Runnable cb = msg.getCallback();
                         if (cb != null && isJarHostConfigRunnable(cb)) {
-                            System.out.println("skip merge.Ly spider Init Handler");
+                            System.err.println("skip merge.Ly spider Init Handler");
                             return;
                         }
                         delegate.dispatchMessage(msg);

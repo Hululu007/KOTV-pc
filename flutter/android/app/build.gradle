@@ -328,8 +328,7 @@ afterEvaluate {
     // 名表与 scripts/android-mpv-lib-names.sh 的 KOTV_ANDROID_MPV_MERGE_OVERLAY 保持一致。
     def kotvMpvMergeOverlay = [
         "libc++_shared.so",
-        "libavcodec.so", "libavfilter.so", "libavformat.so", "libavutil.so", "libavdevice.so",
-        "libswresample.so", "libswscale.so",
+        "libffmpeg.so",
     ]
     android.applicationVariants.configureEach { variant ->
         def mergeName = "merge${variant.name.capitalize()}NativeLibs"

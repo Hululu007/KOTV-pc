@@ -4,6 +4,11 @@ name: KOTV Android Build
 
 on:
   workflow_dispatch:
+    inputs:
+      ui_preview:
+        description: '只出界面预览包（强制电视布局，允许跳过引擎看排版）'
+        type: boolean
+        default: false
   push:
     branches: [restore-sidecar, main, master]
     paths:
@@ -46,6 +51,8 @@ jobs:
       KOTV_JAVA_TOOLCHAIN: "17"
       KOTV_TARGET_SDK: "28"
       CHAQUOPY_BUILD_PYTHON: python3.10
+      # 手动触发时勾选 ui_preview 才置 1；普通 push 永远是 0（正式包行为不变）。
+      KOTV_UI_PREVIEW: ${{ github.event.inputs.ui_preview == 'true' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -150,7 +157,9 @@ jobs:
           python3.10 --version
           test -f flutter/android/app/libs/thunder-release.aar
           ./scripts/package-flutter-android.sh
-          ./scripts/verify-android-mpv-apk.sh dist/KO影视-*-aarch64.apk
+          for f in dist/KO影视-*-aarch64.apk dist/KO影视-*-aarch64-preview.apk; do
+            if [ -f "$f" ]; then ./scripts/verify-android-mpv-apk.sh "$f"; fi
+          done
           ls -lh dist/KO影视-*.apk
 
       - uses: actions/upload-artifact@v4
@@ -160,6 +169,7 @@ jobs:
           path: |
             dist/KO影视-*-aarch64.apk
             dist/KO影视-*-armv7.apk
+            dist/KO影视-*-preview.apk
           if-no-files-found: error
 
   release:

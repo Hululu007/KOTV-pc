@@ -95,6 +95,12 @@ build_one_abi() {
   local abi_filter="$1"   # arm64-v8a | armeabi-v7a
   local flutter_plat="$2" # android-arm64 | android-arm
   local out_name="$3"     # KO影视-…-aarch64.apk
+  # 界面预览包（KOTV_UI_PREVIEW=1）：强制电视布局 + 允许跳过引擎，产物名加 -preview 便于区分。
+  local define_args=()
+  if [[ "${KOTV_UI_PREVIEW:-0}" == "1" ]]; then
+    out_name="${out_name%.apk}-preview.apk"
+    define_args+=(--dart-define=KOTV_UI_PREVIEW=true)
+  fi
   echo "==> ABI $abi_filter ($flutter_plat)"
   rm -f "$OUT_DIR/app-release.apk"
   # pub get / 工具链可能写回插件列表；每次 build 前再排除一次。
@@ -102,6 +108,7 @@ build_one_abi() {
   KOTV_ABI_FILTERS="$abi_filter" \
     flutter build apk --release \
       --target-platform="$flutter_plat" \
+      "${define_args[@]}" \
       -Pdisable-abi-filtering=true
   local src="$OUT_DIR/app-release.apk"
   [[ -f "$src" ]] || { echo "missing $src" >&2; exit 1; }
@@ -180,8 +187,11 @@ if hits:
   fi
 }
 
+# 预览包只出 arm64（模拟器/手机看界面用），正式包照旧双架构。
 build_one_abi "arm64-v8a" "android-arm64" "KO影视-${VERSION}-aarch64.apk"
-build_one_abi "armeabi-v7a" "android-arm" "KO影视-${VERSION}-armv7.apk"
+if [[ "${KOTV_UI_PREVIEW:-0}" != "1" ]]; then
+  build_one_abi "armeabi-v7a" "android-arm" "KO影视-${VERSION}-armv7.apk"
+fi
 
 echo "==> done:"
-ls -lh "$ROOT/dist/KO影视-${VERSION}-aarch64.apk" "$ROOT/dist/KO影视-${VERSION}-armv7.apk"
+ls -lh "$ROOT/dist/"*.apk

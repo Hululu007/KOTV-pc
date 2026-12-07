@@ -112,10 +112,10 @@ while IFS= read -r abi; do
     echo "ERROR: APK lib/${abi}/libc++_shared.so lacks ${KOTV_ANDROID_LIBCXX_REQUIRED_SYM}" >&2
     exit 1
   fi
-  unzip -p "$APK" "lib/${abi}/libavcodec.so" >"$tmp"
+  unzip -p "$APK" "lib/${abi}/libffmpeg.so" >"$tmp"
   if ! kotv_android_libavcodec_is_complete "$tmp"; then
     rm -f "$tmp"
-    echo "ERROR: APK lib/${abi}/libavcodec.so lacks ${KOTV_ANDROID_LIBAV_REQUIRED_SYM} (mixed with nextlib?)" >&2
+    echo "ERROR: APK lib/${abi}/libffmpeg.so lacks ${KOTV_ANDROID_LIBAV_REQUIRED_SYM}" >&2
     exit 1
   fi
   rm -f "$tmp"

@@ -124,6 +124,8 @@ android {
             pickFirsts += "**/libavdevice.so"
             pickFirsts += "**/libswresample.so"
             pickFirsts += "**/libswscale.so"
+        // FongMi 发版的 decoder-ffmpeg 用「合并库」libffmpeg.so（libmpv 的 DT_NEEDED 就是它）
+        pickFirsts += "**/libffmpeg.so"
             useLegacyPackaging = true
             excludes += "**/.gitkeep"
             for (abi in kotvAllAbis) {

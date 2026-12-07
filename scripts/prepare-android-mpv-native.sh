@@ -61,11 +61,11 @@ install_decoder_ffmpeg_libav() {
     dest="$jni/$so"
     extract_aar_so "$FFMPEG_AAR" "$abi" "$so" "$dest"
   done
-  if ! kotv_android_libavcodec_is_complete "$jni/libavcodec.so"; then
-    echo "ERROR: $jni/libavcodec.so lacks ${KOTV_ANDROID_LIBAV_REQUIRED_SYM}" >&2
+  if ! kotv_android_libavcodec_is_complete "$jni/libffmpeg.so"; then
+    echo "ERROR: $jni/libffmpeg.so lacks ${KOTV_ANDROID_LIBAV_REQUIRED_SYM}" >&2
     exit 1
   fi
-  echo "  ok $abi: jniLibs libav* from media3-decoder-ffmpeg ($(wc -c <"$jni/libavcodec.so" | tr -d ' ') bytes avcodec)"
+  echo "  ok $abi: jniLibs/libffmpeg.so from media3-decoder-ffmpeg ($(wc -c <"$jni/libffmpeg.so" | tr -d ' ') bytes merged ffmpeg)"
 }
 
 for abi in arm64-v8a armeabi-v7a; do

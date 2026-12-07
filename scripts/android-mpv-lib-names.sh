@@ -12,27 +12,19 @@ KOTV_ANDROID_LIBCXX_REQUIRED_SYM='_ZNSt6__ndk127__from_chars_floating_pointIfE'
 # libavfilter → libavcodec：混用 nextlib avcodec 时会缺。
 KOTV_ANDROID_LIBAV_REQUIRED_SYM='avpriv_elbg_free'
 
-# 从 media3-decoder-ffmpeg 抽出、写入 jniLibs 并在 merge 后覆盖的 libav*。
+# 从 media3-decoder-ffmpeg 抽出、写入 jniLibs 并在 merge 后覆盖的 ffmpeg 库。
+# FongMi 发版的 decoder-ffmpeg AAR 是「合并库」形态：单个 libffmpeg.so 内含
+# libavcodec/libavfilter/libavformat/libavutil/libswresample/libswscale，并导出
+# LIBAVCODEC_63 / LIBAVFILTER_12 / LIBAVFORMAT_63 版本符号；
+# 配套的 media3-mpvplayer 里 libmpv.so 的 DT_NEEDED 就是 libffmpeg.so。
 KOTV_ANDROID_MPV_FFMPEG_JNI=(
-  libavcodec.so
-  libavfilter.so
-  libavformat.so
-  libavutil.so
-  libavdevice.so
-  libswresample.so
-  libswscale.so
+  libffmpeg.so
 )
 
-# merge 后必须用 jniLibs 覆盖的文件（mpvplayer libc++ + decoder-ffmpeg libav*）。
+# merge 后必须用 jniLibs 覆盖的文件（mpvplayer libc++ + decoder-ffmpeg 合并 ffmpeg）。
 KOTV_ANDROID_MPV_MERGE_OVERLAY=(
   libc++_shared.so
-  libavcodec.so
-  libavfilter.so
-  libavformat.so
-  libavutil.so
-  libavdevice.so
-  libswresample.so
-  libswscale.so
+  libffmpeg.so
 )
 
 # 旧自研套件 / 曾手拷的 Media3 so：不得再出现在 jniLibs（与 AAR 冲突）。

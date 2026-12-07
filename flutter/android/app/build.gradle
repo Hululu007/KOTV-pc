@@ -263,6 +263,9 @@ dependencies {
     }
     implementation "io.github.peerless2012:ass-kt:0.5.1"
     implementation "io.github.peerless2012:ass:0.5.1"
+    // media3 Subtitle.getCues() 返回 ImmutableList；Kotlin 编译需要 guava 在 classpath
+    // （媒体3 POM 里是 runtime 依赖，编译期看不到）。
+    implementation "com.google.guava:guava:33.2.1-android"
     implementation fileTree(dir: "libs", include: ["*.aar", "*.jar"])
 }
 
